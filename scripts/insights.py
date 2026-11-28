@@ -158,7 +158,7 @@ class Insights:
         places = Table(["등수", "판매점에서 산 경우", "인터넷으로 산 경우", "준비물"],
                        [[x["rank"], x["store"], x["online"], x["bring"]] for x in c["places"]])
         gifts = Table(["받는 사람", "10년간 세금 없이 줄 수 있는 금액"],
-                      [[g["to"], won(g["amount"])] for g in c["giftExemptions"]], (1,))
+                      [[g["label"], won(g["deduction"])] for g in self.rules["gift"]["relations"] if g["deduction"]], (1,))
         return Article(
             "how-to-claim", "로또 1등 당첨되면 해야 할 일: 수령 장소, 준비물, 기한",
             f"로또 1등은 NH농협은행 본점에서 신분증과 당첨복권을 내고 받아요. 기한은 {c['deadline']}이에요. "
@@ -182,10 +182,11 @@ class Insights:
                  "기한이 지나면 당첨금은 복권기금으로 넘어가서, 다시 찾을 수 없어요."]),
              Section("가족에게 나눠 주면 세금이 붙나요?", [
                  "당첨금을 가족에게 주면 증여세가 붙을 수 있어요. 아래 금액까지는 10년 동안 합쳐서 세금 없이 줄 수 있어요.",
+                 "누구에게 얼마를 주면 세금이 얼마인지는 증여세 계산기에서 바로 계산해 볼 수 있어요. "
                  "금액이 크다면 세무 전문가와 먼저 상의하는 게 안전해요."], gifts)],
             "수령 장소, 준비물, 기한, 증여 공제 금액은 동행복권 당첨자 가이드에 나온 내용을 옮겼어요. "
             "실수령액 예시는 최신 회차 1등 당첨금에 세금을 계산해 넣었어요. 제도는 바뀔 수 있으니, 당첨되면 꼭 공식 안내를 다시 확인하세요.",
-            ["tax-guide", "calculator"], self._official())
+            ["gift", "tax-guide", "calculator"], self._official())
 
     def tax_guide(self) -> Article:
         t = self.rules["tax"]

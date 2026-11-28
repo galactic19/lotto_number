@@ -105,6 +105,7 @@ NAV = [
     NavItem("calculator", "실수령액 계산기", "calculator/", "실수령액"),
     NavItem("check", "내 번호 확인", "check/", "내 번호"),
     NavItem("pension", "연금복권720+", "pension/", "연금복권"),
+    NavItem("gift", "증여세 계산기", "gift-tax/", "증여세"),
     NavItem("guide", "분석 글", "guide/"),
 ]
 NAV_PATH = {item.key: item.path for item in NAV}
@@ -115,6 +116,7 @@ NAV_BLURBS = {
     "calculator": "당첨금을 넣으면 세금과 실제로 받는 돈을 계산해요.",
     "check": "내 번호로 1회부터 매주 샀다면 몇 번 당첨됐을지 알려 드려요.",
     "pension": "연금복권720+ 번호를 뽑고 등수별 당첨금을 확인해요.",
+    "gift": "당첨금을 가족에게 나눠 줄 때 내야 하는 증여세를 관계별 공제까지 넣어 계산해요.",
     "guide": "1회부터의 기록으로 자동과 수동, 역대 당첨금, 이월 같은 주제를 깊게 분석한 글이에요.",
 }
 YEARS_PATH = f"{NAV_PATH['draws']}years/"
@@ -127,7 +129,8 @@ RELATED = {
     "home": ["how-to-claim", "tax-guide", "lotto-vs-pension", "auto-vs-manual", "top-prizes", "most-winners"],
     "draws": ["top-prizes", "most-winners", "carryovers"],
     "patterns": ["longest-gaps", "most-winners", "auto-vs-manual"],
-    "calculator": ["tax-guide", "how-to-claim", "top-prizes", "lotto-vs-pension"],
+    "calculator": ["gift", "tax-guide", "how-to-claim", "top-prizes"],
+    "gift": ["how-to-claim", "tax-guide", "calculator"],
     "check": ["auto-vs-manual", "most-winners", "patterns"],
     "pension": ["lotto-vs-pension", "tax-guide", "calculator"],
     "draw": ["top-prizes", "most-winners", "longest-gaps"],
@@ -191,6 +194,38 @@ def compute_tax(prize: int, deduct_ticket: bool = True) -> TaxResult:
         tax += int(base * bracket["rate"])
         floor = upper
     return TaxResult(prize, tax, prize - tax)
+
+
+# ───────── Gift tax (mirrors GiftTax.compute in gift.js; rules in rules.json "gift") ─────────
+@dataclass(frozen=True)
+class GiftResult:
+    amount: int
+    deduction: int
+    base: int
+    tax: int
+    net: int
+
+
+def gift_bracket_tax(base: int) -> float:
+    for b in RULES["gift"]["brackets"]:
+        if b["upTo"] is None or base <= b["upTo"]:
+            return max(0.0, base * b["rate"] - b["progressive"])
+    return 0.0
+
+
+def gift_tax(amount: int, relation: str, prior: int = 0, marriage: bool = False, on_time: bool = True) -> GiftResult:
+    g = RULES["gift"]
+    rel = next(r for r in g["relations"] if r["key"] == relation)
+    deduction = rel["deduction"] + (min(g["marriageBirth"]["limit"], amount) if marriage and rel.get("marriageBirth") else 0)
+    base = max(0, amount + prior - deduction)
+    tax = gift_bracket_tax(base) - gift_bracket_tax(max(0, prior - deduction))
+    if rel.get("skipGeneration"):
+        skip = g["skipGeneration"]
+        tax *= 1 + (skip["minorRate"] if rel.get("minor") and amount > skip["minorOver"] else skip["rate"])
+    if on_time:
+        tax *= 1 - g["filingCredit"]
+    tax = int(tax)
+    return GiftResult(amount, deduction, base, tax, amount - tax)
 
 
 # ───────── Data ─────────
@@ -473,7 +508,7 @@ class SitePages:
         return [index, *pages]
 
     def all(self) -> list[Page]:
-        pages = [self.home(), *self.year_pages(), *self.draw_pages(), self.patterns(), *self.guide_pages(), self.calculator(),
+        pages = [self.home(), *self.year_pages(), *self.draw_pages(), self.patterns(), *self.guide_pages(), self.calculator(), self.gift(),
                 self.check(), self.pension(), self.about(), self.privacy(), self.not_found()]
         for page in pages:
             key = "draw" if page.template == "draw.html" else page.nav
@@ -616,6 +651,34 @@ class SitePages:
                     f"실제 기록으로 시험했어요. 가장 잘 맞던 규칙도 최근 회차에서는 평균 {best.test:.2f}개를 맞혀, "
                     f"아무렇게나 고른 것({report.chance:.2f}개)과 차이가 없었어요.",
                     ["common.js"], {"r": report}, "WebPage", self.latest_date)
+
+    def gift(self) -> Page:
+        g, latest = RULES["gift"], self.summary.latest
+        pot = compute_tax(latest.first.prize).net
+        scenarios = [("배우자", "spouse", 6 * EOK), ("성인 자녀", "child", EOK), ("성인 자녀", "child", 3 * EOK),
+                     ("미성년 자녀", "childMinor", EOK), ("성인 손주", "grandchild", EOK), ("형제자매", "relative", EOK)]
+        examples = [{"to": who, "result": gift_tax(amount, key)} for who, key, amount in scenarios]
+        child, child3 = examples[1]["result"], examples[2]["result"]
+        presets = [{"label": f"{latest.no}회 1등 실수령액", "value": pot}, {"label": "1억 원", "value": EOK},
+                   {"label": "3억 원", "value": 3 * EOK}, {"label": "6억 원", "value": 6 * EOK}]
+        faq = [
+            ("로또 당첨금을 가족에게 주면 증여세를 내야 하나요?",
+             f"네. 당첨금을 받은 뒤 가족에게 주면 받는 사람이 증여세를 내요. 다만 관계별로 {g['periodYears']}년 동안 합쳐서 "
+             f"일정 금액까지는 세금이 없어요. 배우자는 {won(g['relations'][0]['deduction'])}, 성인 자녀는 {won(g['relations'][1]['deduction'])}까지예요."),
+            ("성인 자녀에게 1억 원을 주면 증여세는 얼마인가요?",
+             f"공제 {won(child.deduction)}을 빼고 남은 {won(child.base)}에 10%가 붙고, 기한 안에 신고해 3%를 깎으면 "
+             f"{won(child.tax)}이에요. 자녀는 {won(child.net)}을 받아요."),
+            ("증여세는 언제까지 신고해야 하나요?",
+             f"{g['filingDeadline']} 안에 신고하면 세금의 {round(g['filingCredit'] * 100)}%를 깎아 줘요. 늦으면 깎아 주지 않고 가산세가 붙을 수 있어요."),
+            ("결혼하는 자녀에게 주면 더 많이 공제받나요?",
+             f"네. {g['marriageBirth']['rule']}를 받을 수 있어요. 성인 자녀라면 기본 공제와 합쳐 "
+             f"{won(g['relations'][1]['deduction'] + g['marriageBirth']['limit'])}까지 세금 없이 받을 수 있어요."),
+        ]
+        return Page(NAV_PATH["gift"], "gift.html", "gift", SITE.title("로또 당첨금 증여세 계산기 · 가족에게 얼마까지 세금 없이 줄까"),
+                    f"로또 당첨금을 배우자, 자녀, 손주에게 나눠 줄 때 증여세를 계산해요. 배우자는 {won(g['relations'][0]['deduction'])}, "
+                    f"성인 자녀는 {won(g['relations'][1]['deduction'])}까지 세금이 없고, 성인 자녀에게 3억 원을 주면 증여세는 {won(child3.tax)}이에요.",
+                    ["common.js", "gift.js"], {"examples": examples, "presets": presets, "faq": faq, "pot": pot},
+                    "WebApplication", self.latest_date)
 
     def calculator(self) -> Page:
         latest = self.summary.latest

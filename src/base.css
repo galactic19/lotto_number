@@ -300,3 +300,8 @@ h2.sub-title { font-size: 1.2rem; margin-top: 12px; }
 .related-card { gap: 10px; }
 .related-card h2 { font-size: 1.05rem; }
 .key-points .more { font-size: .85rem; white-space: nowrap; }
+
+/* Wrapping segmented control (gift relations) */
+.seg.wrap-seg { flex-wrap: wrap; gap: 4px; }
+.seg.wrap-seg button { flex: 1 1 auto; }
+.controls input[type="checkbox"]:disabled + * , .controls label:has(input:disabled) { opacity: .5; cursor: not-allowed; }

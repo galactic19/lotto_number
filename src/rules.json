@@ -129,28 +129,96 @@
         "bring": "당첨복권"
       }
     ],
-    "giftExemptions": [
+    "taxFreeLimitBefore2023": 50000
+  },
+  "gift": {
+    "brackets": [
       {
-        "to": "배우자",
-        "amount": 600000000
+        "upTo": 100000000,
+        "rate": 0.1,
+        "progressive": 0
       },
       {
-        "to": "부모·조부모 (직계존속)",
-        "amount": 50000000
+        "upTo": 500000000,
+        "rate": 0.2,
+        "progressive": 10000000
       },
       {
-        "to": "자녀·손주 (직계비속, 성인)",
-        "amount": 50000000
+        "upTo": 1000000000,
+        "rate": 0.3,
+        "progressive": 60000000
       },
       {
-        "to": "자녀·손주 (미성년)",
-        "amount": 20000000
+        "upTo": 3000000000,
+        "rate": 0.4,
+        "progressive": 160000000
       },
       {
-        "to": "그 밖의 친족",
-        "amount": 10000000
+        "upTo": null,
+        "rate": 0.5,
+        "progressive": 460000000
       }
     ],
-    "taxFreeLimitBefore2023": 50000
+    "filingCredit": 0.03,
+    "filingDeadline": "증여한 달의 말일부터 3개월",
+    "relations": [
+      {
+        "key": "spouse",
+        "label": "배우자",
+        "deduction": 600000000
+      },
+      {
+        "key": "child",
+        "label": "자녀 (성인)",
+        "deduction": 50000000,
+        "marriageBirth": true
+      },
+      {
+        "key": "childMinor",
+        "label": "자녀 (미성년)",
+        "deduction": 20000000,
+        "marriageBirth": true
+      },
+      {
+        "key": "grandchild",
+        "label": "손주 (성인)",
+        "deduction": 50000000,
+        "marriageBirth": true,
+        "skipGeneration": true
+      },
+      {
+        "key": "grandchildMinor",
+        "label": "손주 (미성년)",
+        "deduction": 20000000,
+        "marriageBirth": true,
+        "skipGeneration": true,
+        "minor": true
+      },
+      {
+        "key": "parent",
+        "label": "부모·조부모",
+        "deduction": 50000000
+      },
+      {
+        "key": "relative",
+        "label": "형제자매 등 그 밖의 친족",
+        "deduction": 10000000
+      },
+      {
+        "key": "other",
+        "label": "친구 등 친족이 아닌 사람",
+        "deduction": 0
+      }
+    ],
+    "marriageBirth": {
+      "limit": 100000000,
+      "rule": "혼인신고 전후 2년 또는 출산·입양 후 2년 안에 받는 경우, 평생 1억 원까지 추가 공제"
+    },
+    "skipGeneration": {
+      "rate": 0.3,
+      "minorOver": 2000000000,
+      "minorRate": 0.4
+    },
+    "periodYears": 10
   }
 }
