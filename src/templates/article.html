@@ -42,6 +42,10 @@
     <h2 id="method-h">어떻게 계산했나요?</h2>
     <p>{{ a.method }}</p>
     <p>자료는 <a class="link" href="{{ site.official_url }}" target="_blank" rel="noopener">동행복권</a>이 공개한 1회부터 {{ summary.latest.no }}회까지의 당첨 결과예요. 매주 새 회차가 나오면 이 글의 숫자도 자동으로 바뀌어요.</p>
+    {%- if a.sources %}
+    <h3>출처</h3>
+    <ul class="related">{% for label, url in a.sources %}<li><a class="link" href="{{ url }}" target="_blank" rel="noopener">{{ label }}</a></li>{% endfor %}</ul>
+    {%- endif %}
     {%- if related %}
     <h3>함께 보면 좋은 글</h3>
     <ul class="related">{% for title, path in related %}<li><a class="link" href="{{ root }}{{ path }}">{{ title }}</a></li>{% endfor %}</ul>

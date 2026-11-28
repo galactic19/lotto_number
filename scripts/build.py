@@ -124,12 +124,12 @@ ADS_TXT_GOOGLE = "google.com, {pub}, DIRECT, f08c47fec0942fa0"   # Google's publ
 DRAW_INTERVAL_DAYS = 7     # 6/45 is drawn every Saturday
 # Which analysis articles (or menu pages) each page points readers to — the internal-link map in one place.
 RELATED = {
-    "home": ["auto-vs-manual", "top-prizes", "most-winners", "carryovers", "longest-gaps", "sales-trend"],
+    "home": ["how-to-claim", "tax-guide", "lotto-vs-pension", "auto-vs-manual", "top-prizes", "most-winners"],
     "draws": ["top-prizes", "most-winners", "carryovers"],
     "patterns": ["longest-gaps", "most-winners", "auto-vs-manual"],
-    "calculator": ["top-prizes", "sales-trend", "pension"],
+    "calculator": ["tax-guide", "how-to-claim", "top-prizes", "lotto-vs-pension"],
     "check": ["auto-vs-manual", "most-winners", "patterns"],
-    "pension": ["sales-trend", "calculator"],
+    "pension": ["lotto-vs-pension", "tax-guide", "calculator"],
     "draw": ["top-prizes", "most-winners", "longest-gaps"],
 }
 ROWS_PER_AD = 15          # draws-list tables get a banner after every this many rows
@@ -447,7 +447,7 @@ class SitePages:
 
     @cached_property
     def insights(self) -> Insights:
-        return Insights(self.draws, draw_path, date_ko, compute_tax)
+        return Insights(self.draws, draw_path, date_ko, compute_tax, RULES)
 
     @cached_property
     def links(self) -> dict[str, tuple[str, str]]:

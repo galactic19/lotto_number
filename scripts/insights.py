@@ -39,6 +39,7 @@ class Article:
     sections: list[Section]
     method: str
     related: list[str] = field(default_factory=list)   # NAV keys or article slugs
+    sources: list[tuple[str, str]] = field(default_factory=list)   # (label, url) for facts not computed here
 
 
 # Final consonant of the last spoken unit of a number: 영 일 이 삼 사 오 육 칠 팔 구 / 십 백 천 만
@@ -77,8 +78,8 @@ def pct(part: float, whole: float, digits: int = 1) -> str:
 class Insights:
     """Facts about the history, computed once and shared by articles and draw pages."""
 
-    def __init__(self, draws, draw_path: Callable, date_ko: Callable, tax: Callable):
-        self.draws, self.draw_path, self.date_ko, self.tax = draws, draw_path, date_ko, tax
+    def __init__(self, draws, draw_path: Callable, date_ko: Callable, tax: Callable, rules: dict):
+        self.draws, self.draw_path, self.date_ko, self.tax, self.rules = draws, draw_path, date_ko, tax, rules
         self.by_no = {d.no: d for d in draws}
         self.latest = draws[-1]
         self.prize_rank = {d.no: i + 1 for i, d in enumerate(sorted(draws, key=lambda d: -d.first.prize))}
@@ -141,8 +142,126 @@ class Insights:
 
     # ───────── articles ─────────
     def articles(self) -> list[Article]:
-        return [self.auto_manual(), self.top_prizes(), self.most_winners(), self.carryovers(),
-                self.longest_gaps(), self.sales_trend()]
+        return [self.claim_guide(), self.tax_guide(), self.lotto_vs_pension(), self.auto_manual(), self.top_prizes(),
+                self.most_winners(), self.carryovers(), self.longest_gaps(), self.sales_trend()]
+
+    # ───────── practical guides (facts from rules.json, examples from the data) ─────────
+    def _official(self) -> list[tuple[str, str]]:
+        return [("동행복권 당첨자 가이드", self.rules["claim"]["source"])]
+
+    def _median_first(self, last_n: int = 100) -> int:
+        return round(statistics.median(d.first.prize for d in self.draws[-last_n:] if d.first.winners))
+
+    def claim_guide(self) -> Article:
+        c, latest = self.rules["claim"], self.latest
+        net = self.tax(latest.first.prize).net
+        places = Table(["등수", "판매점에서 산 경우", "인터넷으로 산 경우", "준비물"],
+                       [[x["rank"], x["store"], x["online"], x["bring"]] for x in c["places"]])
+        gifts = Table(["받는 사람", "10년간 세금 없이 줄 수 있는 금액"],
+                      [[g["to"], won(g["amount"])] for g in c["giftExemptions"]], (1,))
+        return Article(
+            "how-to-claim", "로또 1등 당첨되면 해야 할 일: 수령 장소, 준비물, 기한",
+            f"로또 1등은 NH농협은행 본점에서 신분증과 당첨복권을 내고 받아요. 기한은 {c['deadline']}이에요. "
+            "등수별 수령 장소와 세금, 가족에게 나눠 줄 때 알아 둘 점을 정리했어요.",
+            ["로또 1등에 당첨되면 무엇부터 해야 할까요?",
+             "동행복권 공식 당첨자 가이드를 바탕으로, 등수별 수령 장소와 준비물, 기한을 정리했어요."],
+            [f"1등은 NH농협은행 본점에서 받아요. 준비물은 당첨복권과 신분증이에요.",
+             f"수령 기한은 {c['deadline']}이에요. 지나면 당첨금은 복권기금으로 넘어가요.",
+             f"당첨금은 세금을 뗀 뒤 농협은행 계좌로 들어와요. {latest.no}회 1등이라면 {won(net)}이에요."],
+            [Section("등수별 수령 장소", [
+                "1등과 2등은 농협은행에서, 4등과 5등은 로또 판매점에서 받아요.",
+                f"공식 안내에 나오지 않는 부분은 그렇다고 표시했어요. 이런 부분은 동행복권 고객센터({c['phone']})에서 확인하세요."],
+                places),
+             Section("1등 당첨금 받는 순서", [
+                 "① 번호를 확인하면 복권 뒷면에 바로 서명하세요. 공식 안내에서도 꼭 서명하라고 해요.",
+                 "② 복권을 접거나 젖지 않게 보관하세요. 훼손된 복권은 절반 이상 원래 모양이 남아 있고 컴퓨터가 읽을 수 있을 때만 당첨금을 줘요.",
+                 "③ 신분증과 당첨복권을 챙겨 NH농협은행 본점에 가세요. 본인 확인을 마치면 당일에 받을 수 있어요.",
+                 "④ 당첨금은 현금이 아니라 농협은행 계좌로 들어오고, 받은 직후부터 전국 농협은행에서 찾을 수 있어요."]),
+             Section("기한을 넘기면 어떻게 되나요?", [
+                 f"당첨금은 {c['deadline']} 안에 받아야 해요. 마지막 날이 은행 휴일이면 다음 영업일까지 받을 수 있어요.",
+                 "기한이 지나면 당첨금은 복권기금으로 넘어가서, 다시 찾을 수 없어요."]),
+             Section("가족에게 나눠 주면 세금이 붙나요?", [
+                 "당첨금을 가족에게 주면 증여세가 붙을 수 있어요. 아래 금액까지는 10년 동안 합쳐서 세금 없이 줄 수 있어요.",
+                 "금액이 크다면 세무 전문가와 먼저 상의하는 게 안전해요."], gifts)],
+            "수령 장소, 준비물, 기한, 증여 공제 금액은 동행복권 당첨자 가이드에 나온 내용을 옮겼어요. "
+            "실수령액 예시는 최신 회차 1등 당첨금에 세금을 계산해 넣었어요. 제도는 바뀔 수 있으니, 당첨되면 꼭 공식 안내를 다시 확인하세요.",
+            ["tax-guide", "calculator"], self._official())
+
+    def tax_guide(self) -> Article:
+        t = self.rules["tax"]
+        examples = []
+        for label, rank in (("5등", 4), ("4등", 3), ("3등", 2), ("2등", 1)):
+            vals = [d.divisions[rank].prize for d in self.draws[-100:] if len(d.divisions) > rank and d.divisions[rank].winners]
+            if vals:
+                examples.append((f"{label} (최근 100회 평균)", round(statistics.mean(vals))))
+        median = self._median_first()
+        examples.append(("1등 (최근 100회 중간값)", median))
+        rows = [[name, won(v), won(self.tax(v).tax), won(self.tax(v).net)] for name, v in examples]
+        wrong = round(median * t["brackets"][-1]["rate"])
+        right = self.tax(median).tax
+        brackets = ", ".join(f"{b['range']} {round(b['rate'] * 100)}%" for b in t["brackets"])
+        return Article(
+            "tax-guide", "로또 당첨금 세금 계산법 정리",
+            f"로또 당첨금은 {won(t['taxFreeLimit'])}까지 세금이 없고, 그 위로는 {brackets}를 떼요. "
+            "등수별 실제 세금과 자주 하는 계산 실수를 정리했어요.",
+            ["로또 당첨금에서 세금은 얼마나 빠질까요?",
+             "세율은 간단하지만 구간을 나눠 계산해야 해서 헷갈리기 쉬워요. 실제 당첨금으로 예를 들어 정리했어요."],
+            [f"당첨금이 {won(t['taxFreeLimit'])} 이하면 세금이 없어요. 4등과 5등은 보통 그대로 다 받아요.",
+             f"{t['brackets'][0]['range']} 부분은 {round(t['brackets'][0]['rate'] * 100)}%, 넘는 부분만 {round(t['brackets'][-1]['rate'] * 100)}%예요.",
+             f"최근 1등(중간값 {won(median)})이라면 세금은 {won(right)}이에요. 전체에 33%를 곱하면 {won(wrong - right)}을 더 많이 계산하게 돼요."],
+            [Section("등수별 세금 예시", ["최근 100회 실제 당첨금으로 계산했어요."],
+                     Table(["등수", "당첨금", "세금", "받는 돈"], rows, (1, 2, 3))),
+             Section("세금은 이렇게 계산해요", [
+                 f"① 당첨금에서 복권 한 장 값({won(t['ticketPrice'])})을 먼저 빼요.",
+                 f"② 그 금액 중 {t['brackets'][0]['range']} 부분에 {round(t['brackets'][0]['rate'] * 100)}%를 곱해요. {t['brackets'][0]['detail']}예요.",
+                 f"③ 3억 원을 넘는 부분에는 {round(t['brackets'][-1]['rate'] * 100)}%를 곱해요. {t['brackets'][-1]['detail']}예요.",
+                 "④ 두 금액을 더한 게 세금이에요. 당첨금은 세금을 뗀 금액으로 지급돼요."]),
+             Section("자주 하는 실수", [
+                 f"가장 흔한 실수는 1등 당첨금 전체에 33%를 곱하는 거예요. {won(median)}이라면 {won(wrong)}으로 계산되지만, "
+                 f"실제 세금은 {won(right)}이에요.",
+                 f"예전 정보도 조심하세요. 2022년까지는 {won(self.rules['claim']['taxFreeLimitBefore2023'])}만 넘어도 세금을 냈지만, "
+                 f"2023년부터는 {won(t['taxFreeLimit'])}까지 세금이 없어요."])],
+            "세율은 동행복권 당첨자 가이드의 원천징수 기준을 따랐고, 예시 금액은 최근 100회의 실제 당첨금으로 계산했어요.",
+            ["how-to-claim", "calculator", "top-prizes"], self._official())
+
+    def lotto_vs_pension(self) -> Article:
+        pen, t = self.rules["pension"], self.rules["tax"]
+        first_p = pen["ranks"][0]
+        pension_total = first_p["monthly"] * first_p["months"]
+        pension_net = self.tax(first_p["monthly"], deduct_ticket=False).net * first_p["months"]
+        pension_odds = pen["groups"] * 10 ** pen["digits"]
+        from math import comb
+        lotto_odds = comb(45, 6)
+        median = self._median_first()
+        lotto_net = self.tax(median).net
+        ev_lotto = median / lotto_odds
+        ev_pension = pension_total / pension_odds
+        rows = [["한 장 값", won(t["ticketPrice"]), won(pen["ticketPrice"])],
+                ["1등 확률", f"1/{lotto_odds:,}", f"1/{pension_odds:,}"],
+                ["1등 당첨금 (세전)", f"{won(median)} (최근 중간값)", f"매월 {won(first_p['monthly'])} × {first_p['months'] // 12}년 = {won(pension_total)}"],
+                ["1등 받는 돈 (세후)", won(lotto_net), f"매월 {won(self.tax(first_p['monthly'], deduct_ticket=False).net)}, 모두 {won(pension_net)}"],
+                ["받는 방식", "한 번에 받음", f"{first_p['months'] // 12}년 동안 매월 나눠 받음"],
+                ["한 장당 1등 기대 금액", won(ev_lotto), won(ev_pension)]]
+        return Article(
+            "lotto-vs-pension", "로또 vs 연금복권720+, 뭐가 더 이득일까",
+            f"로또 1등 확률은 1/{lotto_odds:,}, 연금복권 1등은 1/{pension_odds:,}이에요. "
+            "확률, 당첨금, 세금, 받는 방식을 같은 기준으로 비교했어요.",
+            ["로또와 연금복권, 같은 천 원이면 어디에 쓰는 게 나을까요?",
+             "두 복권의 1등을 확률, 금액, 세금, 받는 방식으로 나란히 비교했어요."],
+            [f"1등 확률은 연금복권이 약 {lotto_odds / pension_odds:.1f}배 높아요.",
+             f"1등 당첨금은 로또가 크지만, 세금을 떼면 로또 {won(lotto_net)}, 연금복권 {won(pension_net)}으로 차이가 줄어요.",
+             f"한 장당 1등 기대 금액은 로또 {won(ev_lotto)}, 연금복권 {won(ev_pension)}이에요. 둘 다 한 장 값보다 훨씬 작아요."],
+            [Section("한눈에 비교", ["로또 1등 금액은 최근 100회 중간값을 썼어요. 회차마다 달라요."],
+                     Table(["", "로또 6/45", "연금복권720+"], rows)),
+             Section("어떤 사람에게 맞을까요?", [
+                 "큰돈을 한 번에 받고 싶다면 로또예요. 다만 1등이 여러 명이면 나눠 가져서 금액이 줄어요.",
+                 f"매달 꾸준한 돈을 원하면 연금복권이에요. 1등은 {first_p['months'] // 12}년 동안 매월 같은 금액을 받아요. "
+                 "대신 물가가 오르면 나중에 받는 돈의 가치는 조금씩 줄어요.",
+                 "어느 쪽이든 한 장당 기대 금액은 한 장 값보다 작아요. 재미로 즐길 만큼만 사는 게 좋아요."])],
+            "확률은 각 복권의 전체 조합 수로 계산했어요(로또 45개 중 6개, 연금복권 5개 조 × 6자리). "
+            "기대 금액은 1등 당첨금을 1등 확률로 나눈 값이고, 2등 이하는 넣지 않았어요. 연금복권 세금은 매월 22%로 계산했어요.",
+            ["pension", "calculator", "tax-guide"], self._official())
+
 
     def auto_manual(self) -> Article:
         rows = [(d, d.combo) for d in self.draws if d.combo]
