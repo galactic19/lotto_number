@@ -1,0 +1,52 @@
+{% extends "layout.html" %}
+{% block header %}
+    <nav class="crumbs" aria-label="현재 위치"><a href="{{ root }}">홈</a><span>›</span><a href="{{ root }}{{ nav_path.guide }}">분석 글</a><span>›</span><span>{{ a.title }}</span></nav>
+    <h1>{{ a.title }}</h1>
+    <div class="copy lede">
+      {%- for p in a.lede %}<p>{{ p }}</p>{% endfor %}
+    </div>
+    <p class="eyebrow">{{ date_ko(summary.latest.date) }} 추첨한 {{ summary.latest.no }}회 기준 · 매주 자동 업데이트</p>
+{% endblock %}
+
+{% block content %}
+  <section class="card" aria-labelledby="key-h">
+    <h2 id="key-h">핵심 요약</h2>
+    <ul class="key-points">
+      {%- for f in a.findings %}<li>{{ f }}</li>{% endfor %}
+    </ul>
+  </section>
+
+  {%- for sec in a.sections %}
+  <section class="card" aria-labelledby="s{{ loop.index }}">
+    <h2 id="s{{ loop.index }}">{{ sec.heading }}</h2>
+    <div class="copy lede">{% for p in sec.paragraphs %}<p>{{ p }}</p>{% endfor %}</div>
+    {%- if sec.table %}
+    <div class="table-box">
+      <table>
+        <thead><tr>{% for h in sec.table.headers %}<th{% if loop.index0 in sec.table.numeric %} class="num"{% endif %}>{{ h }}</th>{% endfor %}</tr></thead>
+        <tbody>
+          {%- for row in sec.table.rows %}
+          <tr>{% for c in row %}<td{% if loop.index0 in sec.table.numeric %} class="num"{% endif %}>{{ c }}</td>{% endfor %}</tr>
+          {%- endfor %}
+        </tbody>
+      </table>
+    </div>
+    {%- endif %}
+  </section>
+  {%- if loop.first %}
+  {{ ui.ad_slot("inArticle") }}
+  {%- endif %}
+  {%- endfor %}
+
+  <section class="card prose" aria-labelledby="method-h">
+    <h2 id="method-h">어떻게 계산했나요?</h2>
+    <p>{{ a.method }}</p>
+    <p>자료는 <a class="link" href="{{ site.official_url }}" target="_blank" rel="noopener">동행복권</a>이 공개한 1회부터 {{ summary.latest.no }}회까지의 당첨 결과예요. 매주 새 회차가 나오면 이 글의 숫자도 자동으로 바뀌어요.</p>
+    {%- if related %}
+    <h3>함께 보면 좋은 글</h3>
+    <ul class="related">{% for title, path in related %}<li><a class="link" href="{{ root }}{{ path }}">{{ title }}</a></li>{% endfor %}</ul>
+    {%- endif %}
+  </section>
+
+  {{ ui.ad_slot("afterArticle") }}
+{% endblock %}

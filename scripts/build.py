@@ -31,6 +31,7 @@ from pathlib import Path
 from jinja2 import Environment, FileSystemLoader, StrictUndefined
 
 from analysis import PatternAnalysis
+from insights import Insights
 
 ROOT = Path(__file__).resolve().parent.parent
 SRC = ROOT / "src"
@@ -93,16 +94,18 @@ class NavItem:
     key: str
     label: str
     path: str
+    short: str = ""          # phone label; falls back to label
 
 
 SITE = Site()
 NAV = [
     NavItem("home", "번호 생성", ""),
-    NavItem("draws", "회차별 당첨번호", "draws/"),
+    NavItem("draws", "회차별 당첨번호", "draws/", "당첨번호"),
     NavItem("patterns", "패턴 분석", "patterns/"),
-    NavItem("calculator", "실수령액 계산기", "calculator/"),
-    NavItem("check", "내 번호 확인", "check/"),
-    NavItem("pension", "연금복권720+", "pension/"),
+    NavItem("calculator", "실수령액 계산기", "calculator/", "실수령액"),
+    NavItem("check", "내 번호 확인", "check/", "내 번호"),
+    NavItem("pension", "연금복권720+", "pension/", "연금복권"),
+    NavItem("guide", "분석 글", "guide/"),
 ]
 NAV_PATH = {item.key: item.path for item in NAV}
 NAV_BLURBS = {
@@ -112,6 +115,7 @@ NAV_BLURBS = {
     "calculator": "당첨금을 넣으면 세금과 실제로 받는 돈을 계산해요.",
     "check": "내 번호로 1회부터 매주 샀다면 몇 번 당첨됐을지 알려 드려요.",
     "pension": "연금복권720+ 번호를 뽑고 등수별 당첨금을 확인해요.",
+    "guide": "1회부터의 기록으로 자동과 수동, 역대 당첨금, 이월 같은 주제를 깊게 분석한 글이에요.",
 }
 YEARS_PATH = f"{NAV_PATH['draws']}years/"
 ABOUT_PATH = "about/"
@@ -196,6 +200,7 @@ class Draw:
     sales: int
     auto: int | None
     manual: int | None
+    combo: dict                     # 1등 purchase types as published: {"auto": n, "manual": n, "semi_auto": n}
 
     @classmethod
     def from_raw(cls, raw: dict) -> "Draw":
@@ -205,7 +210,7 @@ class Draw:
         divisions = [Division(d.get("prize", 0), d.get("winners", 0)) for d in raw.get("divisions", [])]
         combo = raw.get("winners_combination") or {}
         return cls(raw["draw_no"], numbers, raw["bonus_no"], raw["date"][:10], divisions,
-                   raw.get("total_sales_amount") or 0, combo.get("auto"), combo.get("manual"))
+                   raw.get("total_sales_amount") or 0, combo.get("auto"), combo.get("manual"), combo)
 
     @property
     def first(self) -> Division:
@@ -401,6 +406,9 @@ class Page:
     def json_ld(self) -> list[dict]:
         main = {"@context": "https://schema.org", "@type": self.schema_type, "name": self.title.split(" | ")[0],
                 "url": self.url, "description": self.description, "inLanguage": SITE.lang}
+        if self.schema_type == "Article":
+            main |= {"headline": main["name"], "author": {"@type": "Organization", "name": SITE.name, "url": SITE.url},
+                     "image": SITE.absolute(SITE.og_image)}
         if self.schema_type == "WebApplication":
             main |= {"applicationCategory": "UtilitiesApplication", "operatingSystem": "Any", "isAccessibleForFree": True,
                      "offers": {"@type": "Offer", "price": "0", "priceCurrency": "KRW"}}
@@ -427,9 +435,28 @@ class SitePages:
         """Pattern analysis shared by the home summary, the FAQ and the /patterns/ page."""
         return PatternAnalysis([d.numbers for d in self.draws], MAX_NUMBER, PICK_COUNT).run()
 
+    @cached_property
+    def insights(self) -> Insights:
+        return Insights(self.draws, draw_path, date_ko, compute_tax)
+
+    def guide_pages(self) -> list[Page]:
+        articles = self.insights.articles()
+        by_slug = {a.slug: a for a in articles}
+        links = {a.slug: (a.title, f"{NAV_PATH['guide']}{a.slug}/") for a in articles}
+        links |= {n.key: (n.label, n.path) for n in NAV}
+        pages = [Page(f"{NAV_PATH['guide']}{a.slug}/", "article.html", "guide", SITE.title(a.title), a.description,
+                      ["common.js"], {"a": a, "related": [links[k] for k in a.related if k in links]},
+                      "Article", self.latest_date) for a in articles]
+        index = Page(NAV_PATH["guide"], "guide.html", "guide", SITE.title("로또 분석 글 모음"),
+                     f"1회부터 {self.summary.latest.no}회까지의 기록으로 쓴 로또 분석 글이에요. "
+                     + ", ".join(a.title for a in articles[:3]) + " 등을 다뤄요.",
+                     ["common.js"], {"articles": articles}, "CollectionPage", self.latest_date)
+        assert len(by_slug) == len(articles), "article slugs must be unique"
+        return [index, *pages]
+
     def all(self) -> list[Page]:
-        return [self.home(), *self.year_pages(), *self.draw_pages(), self.patterns(), self.calculator(), self.check(),
-                self.pension(), self.about(), self.privacy(), self.not_found()]
+        return [self.home(), *self.year_pages(), *self.draw_pages(), self.patterns(), *self.guide_pages(), self.calculator(),
+                self.check(), self.pension(), self.about(), self.privacy(), self.not_found()]
 
     def not_found(self) -> Page:
         return Page("", "404.html", "", SITE.title("페이지를 찾을 수 없어요"),
@@ -545,7 +572,7 @@ class SitePages:
                 ["common.js"],
                 {"d": d, "first": first, "first_tax": first_tax, "ranks": ranks, "stats": stats[d.no],
                  "prev": self.draws[i - 1] if i else None, "next": self.draws[i + 1] if i + 1 < len(self.draws) else None,
-                 "faq": self.draw_faq(d, i + 1 == len(self.draws))},
+                 "faq": self.draw_faq(d, i + 1 == len(self.draws)), "summary_lines": self.insights.draw_summary(d)},
                 "WebPage", d.date))
         return pages
 
@@ -702,7 +729,7 @@ class SiteBuilder:
                                trim_blocks=True, lstrip_blocks=True)
         self.env.globals.update(site=SITE, nav=NAV, rules=RULES, summary=self.summary,
                                 ball_band=TOKENS.ball_band, draw_path=draw_path, date_ko=date_ko, date_dot=date_dot, won_eok=won_eok,
-                                about_path=ABOUT_PATH, privacy_path=PRIVACY_PATH)
+                                about_path=ABOUT_PATH, privacy_path=PRIVACY_PATH, nav_path=NAV_PATH)
         self.env.filters["josa"] = josa
         self.fonts = FontSubset(FONT_URL, FONT_CACHE)
         self.version = self.source_hash()

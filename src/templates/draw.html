@@ -11,6 +11,11 @@
 {% endblock %}
 
 {% block content %}
+  <section class="card prose" aria-labelledby="sum-h">
+    <h2 id="sum-h">{{ d.no }}회 한눈에 보기</h2>
+    <ul class="key-points">{% for line in summary_lines %}<li>{{ line }}</li>{% endfor %}</ul>
+  </section>
+
   <section class="card" aria-labelledby="prize-h">
     <h2 id="prize-h">등수별 당첨금</h2>
     <div class="table-box">

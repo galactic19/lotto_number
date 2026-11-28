@@ -58,7 +58,8 @@
   {#- Direct child of .wrap so it can stay pinned while the whole page scrolls (phones). #}
   <nav class="site-nav" aria-label="사이트 메뉴">
     {%- for item in nav %}
-    <a href="{{ root }}{{ item.path }}"{% if item.key == page.nav %} aria-current="page"{% endif %}>{{ item.label }}</a>
+    <a href="{{ root }}{{ item.path }}"{% if item.key == page.nav %} aria-current="page"{% endif %}>
+      {%- if item.short %}<span class="long">{{ item.label }}</span><span class="short" aria-hidden="true">{{ item.short }}</span>{% else %}{{ item.label }}{% endif %}</a>
     {%- endfor %}
   </nav>
   {%- endif %}

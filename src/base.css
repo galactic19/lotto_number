@@ -279,3 +279,20 @@ h2.sub-title { font-size: 1.2rem; margin-top: 12px; }
 .faq-item:first-of-type { border-top: 0; padding-top: 0; }
 .faq-item h3 { font-size: 1rem; font-weight: 700; margin: 0; }
 .faq-item p { color: var(--muted); max-width: 68ch; }
+
+/* Articles */
+.key-points { margin: 0; padding-left: 1.2em; display: grid; gap: 8px; max-width: 70ch; }
+.key-points li { line-height: 1.6; }
+.related { margin: 0; padding-left: 1.2em; display: grid; gap: 6px; }
+.article-list { list-style: none; margin: 0; padding: 0; display: grid; }
+.article-list li + li { border-top: 1px solid var(--rule); }
+.article-list a { display: grid; gap: 4px; padding-block: 14px; color: var(--ink); text-decoration: none; }
+.article-list a:hover b { color: var(--accent); }
+.article-list span { color: var(--muted); font-size: .9rem; }
+/* Nav labels: full names on wide screens, short ones on phones so 7 items fit in two rows */
+.site-nav .short { display: none; }
+@media (max-width: 520px) {
+  .site-nav a { flex: 1 1 22%; padding: 8px 4px; }
+  .site-nav .long { display: none; }
+  .site-nav .short { display: inline; }
+}

@@ -1,0 +1,21 @@
+{% extends "layout.html" %}
+{% block header %}
+    <h1>로또 분석 글</h1>
+    <div class="copy lede">
+      <p>1회부터 {{ summary.latest.no }}회까지의 실제 기록으로 쓴 글이에요.<br>매주 새 회차가 나오면 글 속 숫자도 자동으로 바뀌어요.</p>
+    </div>
+{% endblock %}
+
+{% block content %}
+  <section class="card" aria-labelledby="list-h">
+    <h2 id="list-h">전체 글</h2>
+    <ul class="article-list">
+      {%- for a in articles %}
+      <li><a href="{{ root }}{{ nav_path.guide }}{{ a.slug }}/"><b>{{ a.title }}</b><span>{{ a.description }}</span></a></li>
+      {%- endfor %}
+      <li><a href="{{ root }}{{ nav_path.patterns }}"><b>로또 패턴 분석: 당첨번호에 규칙이 있을까?</b><span>자주 나온 번호, 오래 안 나온 번호 같은 규칙 20가지를 실제 기록으로 시험했어요.</span></a></li>
+    </ul>
+  </section>
+
+  {{ ui.ad_slot("afterGuideList") }}
+{% endblock %}
