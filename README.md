@@ -28,7 +28,7 @@ src/js/common.js     공통 설정(SITE), 공 렌더링, 롤링 효과, 테마, 
 src/js/<page>.js     페이지별 스크립트
 src/rules.json       세금 구간·등수 규칙·연금복권 당첨금 (Python과 JS가 함께 사용)
 src/templates/       Jinja2 템플릿 (layout.html이 공통 헤더·메뉴·SEO 메타)
-scripts/build.py     _site/ 생성 (페이지, 서브셋 폰트, og.png, sitemap.xml)
+scripts/build.py     _site/ 생성 (페이지, 서브셋 폰트, og.png, favicon.ico, sitemap.xml 인덱스 + sitemap-pages/draws.xml)
 data/all.json        역대 당첨번호
 ```
 

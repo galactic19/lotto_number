@@ -61,6 +61,8 @@ class Site:
     lang: str = "ko"
     og_image: str = "og.png"
     og_size: tuple[int, int] = (1200, 630)
+    favicon: str = "favicon.ico"                     # Google fetches /favicon.ico for the search-result icon
+    favicon_sizes: tuple[int, ...] = (48, 32, 16)   # Google wants a multiple of 48px; browsers pick the smaller ones
     theme_key: str = "lotto-lab-theme"
     email: str = "support@lottelab.app"
     official_url: str = "https://www.dhlottery.co.kr/"
@@ -905,8 +907,10 @@ class FontSubset:
                 f'font-display: swap; src: url({src}) format("woff2"); }}\n')
 
 
-# ───────── Preview image ─────────
-class OgImage:
+# ───────── Images ─────────
+class SiteImages:
+    """og.png preview and favicon, drawn in the same ball style as the pages."""
+
     def __init__(self, summary: Summary, font_path: Path):
         self.summary, self.font_path = summary, font_path
 
@@ -917,7 +921,21 @@ class OgImage:
         font.set_variation_by_axes([weight])
         return font
 
-    def render(self, out: Path) -> None:
+    @staticmethod
+    def ball(draw, x: float, y: float, size: float, n: int, font) -> None:
+        draw.ellipse((x, y, x + size, y + size), fill=TOKENS.color(f"ball-{TOKENS.ball_band(n)}"))
+        draw.text((x + size / 2, y + size / 2), str(n), font=font, fill=TOKENS.color("ball-text"), anchor="mm")
+
+    def favicon(self, out: Path) -> None:
+        """A single PICK_COUNT ball (the 6 of 6/45), saved as a multi-size .ico."""
+        from PIL import Image, ImageDraw
+
+        size = max(SITE.favicon_sizes)
+        img = Image.new("RGBA", (size, size), (0, 0, 0, 0))
+        self.ball(ImageDraw.Draw(img), 0, 0, size - 1, PICK_COUNT, self.font(round(size * 0.62), 800))
+        img.save(out, sizes=[(s, s) for s in SITE.favicon_sizes])
+
+    def og(self, out: Path) -> None:
         from PIL import Image, ImageDraw
 
         width, height = SITE.og_size
@@ -936,8 +954,7 @@ class OgImage:
                 draw.text((x + 4, y + ball / 2), "+", font=plus_font, fill=muted, anchor="lm")
                 x += 52
                 continue
-            draw.ellipse((x, y, x + ball, y + ball), fill=TOKENS.color(f"ball-{TOKENS.ball_band(n)}"))
-            draw.text((x + ball / 2, y + ball / 2), str(n), font=number_font, fill=TOKENS.color("ball-text"), anchor="mm")
+            self.ball(draw, x, y, ball, n, number_font)
             x += ball + gap
         img.save(out, optimize=True)
 
@@ -981,13 +998,33 @@ def rss(pages: list[Page]) -> str:
 
 def robots() -> str:
     """Allow everything and point crawlers at the sitemap (only honoured at a domain root)."""
-    return f"User-agent: *\nAllow: /\n\nSitemap: {SITE.absolute('sitemap.xml')}\n"
+    return f"User-agent: *\nAllow: /\n\nSitemap: {SITE.absolute(SITEMAP_INDEX)}\n"
+
+
+SITEMAP_NS = "http://www.sitemaps.org/schemas/sitemap/0.9"
+SITEMAP_INDEX = "sitemap.xml"          # the URL already submitted to Search Console and named in robots.txt
+
+
+def sitemap_group(page: Page) -> str:
+    """Child sitemap a page belongs to; Search Console reports indexed counts per child."""
+    return "draws" if page.template == "draw.html" else "pages"
 
 
 def sitemap(pages: list[Page]) -> str:
-    urls = "\n".join(f"  <url><loc>{p.url}</loc><lastmod>{p.lastmod}</lastmod></url>" for p in pages if p.indexable)
-    return ('<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
-            f"{urls}\n</urlset>\n")
+    urls = "\n".join(f"  <url><loc>{p.url}</loc><lastmod>{p.lastmod}</lastmod></url>" for p in pages)
+    return f'<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="{SITEMAP_NS}">\n{urls}\n</urlset>\n'
+
+
+def sitemaps(pages: list[Page]) -> dict[str, str]:
+    """file name -> XML: one child sitemap per group, plus the index that lists them."""
+    groups: dict[str, list[Page]] = {}
+    for p in pages:
+        if p.indexable:
+            groups.setdefault(f"sitemap-{sitemap_group(p)}.xml", []).append(p)
+    entries = "\n".join(f"  <sitemap><loc>{SITE.absolute(name)}</loc><lastmod>{max(p.lastmod for p in group)}</lastmod></sitemap>"
+                        for name, group in groups.items())
+    index = f'<?xml version="1.0" encoding="UTF-8"?>\n<sitemapindex xmlns="{SITEMAP_NS}">\n{entries}\n</sitemapindex>\n'
+    return {name: sitemap(group) for name, group in groups.items()} | {SITEMAP_INDEX: index}
 
 
 # ───────── Builder ─────────
@@ -1039,14 +1076,17 @@ class SiteBuilder:
             self.write(f"{ASSETS}{script}", self.js(script))
         for page, html in rendered:
             self.write(f"{page.path}{page.output}", html)
-        self.write("sitemap.xml", sitemap(pages))
+        for name, xml in sitemaps(pages).items():
+            self.write(name, xml)
         self.write("robots.txt", robots())
         self.write("rss.xml", rss(pages))
         self.write("llms.txt", llms_txt(pages, self.summary))
         if SITE.adsense_client:
             self.write("ads.txt", ADS_TXT_GOOGLE.format(pub=SITE.adsense_client.removeprefix("ca-")) + "\n")
         self.write("CNAME", f"{SITE.domain}\n")
-        OgImage(self.summary, self.fonts.path()).render(OUT / SITE.og_image)
+        images = SiteImages(self.summary, self.fonts.path())
+        images.og(OUT / SITE.og_image)
+        images.favicon(OUT / SITE.favicon)
 
         inline_css = FontSubset.face(f"data:font/woff2;base64,{base64.b64encode(font).decode()}") + css
         CACHE.mkdir(exist_ok=True)

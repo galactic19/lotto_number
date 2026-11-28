@@ -38,6 +38,7 @@
 {%- for block in page.json_ld %}
 <script type="application/ld+json">{{ block | tojson }}</script>
 {%- endfor %}
+<link rel="icon" href="{{ site.absolute(site.favicon) }}" sizes="any">
 <link rel="alternate" type="application/rss+xml" title="{{ site.name }}" href="{{ site.absolute('rss.xml') }}">
 <link rel="stylesheet" href="{{ root }}{{ assets.css }}">
 {%- else %}
