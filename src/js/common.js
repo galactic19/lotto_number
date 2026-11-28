@@ -43,6 +43,30 @@ const readJson = (id) => JSON.parse($(id).textContent);
 const choose = (n, k) => (k < 0 || k > n ? 0 : Array.from({ length: k }, (_, i) => (n - i) / (i + 1)).reduce((a, b) => a * b, 1));
 const randomOf = (pool) => pool[Math.floor(Math.random() * pool.length)];
 
+/* ───────── Money inputs shared by the calculators ───────── */
+const Money = {
+  /** Digits typed into an input as a number: "1,500,000원" -> 1500000. */
+  read(id) { return Number($(id).value.replace(/[^\d.]/g, "")) || 0; },
+  write(id, value) { $(id).value = Number(value).toLocaleString("ko-KR"); },
+  /** Recalculate on typing, tidy to 1,500,000 on blur. */
+  bind(id, onChange) {
+    $(id).addEventListener("input", onChange);
+    $(id).addEventListener("blur", () => Money.write(id, Money.read(id)));
+  },
+  /** Chips with data-value fill `inputId`. */
+  presets(containerId, inputId, onChange) {
+    $(containerId).addEventListener("click", (e) => {
+      const value = e.target.closest("[data-value]")?.dataset.value;
+      if (value) { Money.write(inputId, value); onChange(); }
+    });
+  },
+  /** Prefill from ?param= so shared links reopen the same result. */
+  fromQuery(id, param) {
+    const v = Number(new URLSearchParams(location.search).get(param));
+    if (v > 0) Money.write(id, v);
+  },
+};
+
 /* ───────── Balls ───────── */
 const groupIndex = (n) => SITE.ballGroups.findIndex((max) => n <= max) + 1;
 const ball = (n, color = `var(--ball-${groupIndex(n)})`) => el("span", { class: "ball", style: `--c: ${color}`, text: String(n) });

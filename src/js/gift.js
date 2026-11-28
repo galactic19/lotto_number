@@ -26,20 +26,12 @@ class GiftPage {
   constructor() {
     const q = new URLSearchParams(location.search);
     this.relation = GIFT.relations.some((r) => r.key === q.get(GIFT.params.relation)) ? q.get(GIFT.params.relation) : GIFT.relations[1].key;
-    this.amount = $("amount");
-    const shared = Number(q.get(GIFT.params.amount));
-    if (shared > 0) this.amount.value = shared.toLocaleString("ko-KR");
+    Money.fromQuery("amount", GIFT.params.amount);
     renderSeg("relations", GIFT.relations.map((r) => ({ ...r, label: r.label })), (r) => r.key === this.relation,
       (r) => { this.relation = r.key; this.update(); });
-    ["amount", "prior"].forEach((id) => {
-      $(id).addEventListener("input", () => this.update());
-      $(id).addEventListener("blur", () => ($(id).value = GiftPage.money(id).toLocaleString("ko-KR")));   // 1500000 -> 1,500,000
-    });
+    ["amount", "prior"].forEach((id) => Money.bind(id, () => this.update()));
     ["marriage", "on-time"].forEach((id) => $(id).addEventListener("change", () => this.update()));
-    $("presets").addEventListener("click", (e) => {
-      const value = e.target.closest("[data-value]")?.dataset.value;
-      if (value) { this.amount.value = Number(value).toLocaleString("ko-KR"); this.update(); }
-    });
+    Money.presets("presets", "amount", () => this.update());
     Share.bind($("share-result"), () => {
       const r = this.result;
       return { text: `${r.rel.label}에게 ${won(r.amount)}을 주면 증여세는 ${won(r.tax)}, 받는 돈은 ${won(r.net)}이에요.`,
@@ -47,12 +39,11 @@ class GiftPage {
     });
     this.update();
   }
-  static money(id) { return Number($(id).value.replace(/[^\d]/g, "")) || 0; }
   update() {
     const rel = GIFT.relations.find((r) => r.key === this.relation);
     $("marriage").disabled = !rel.marriageBirth;
     if (!rel.marriageBirth) $("marriage").checked = false;
-    const r = this.result = GiftTax.compute({ amount: GiftPage.money("amount"), relation: this.relation, prior: GiftPage.money("prior"),
+    const r = this.result = GiftTax.compute({ amount: Money.read("amount"), relation: this.relation, prior: Money.read("prior"),
       marriage: $("marriage").checked, onTime: $("on-time").checked });
     $("out-deduction").textContent = won(r.deduction);
     $("out-tax").textContent = won(r.tax);

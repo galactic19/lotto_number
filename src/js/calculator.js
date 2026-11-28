@@ -3,21 +3,16 @@ const CALC = Object.freeze({ param: "amount" });
 
 class Calculator {
   constructor() {
-    this.input = $("amount");
-    const shared = Number(new URLSearchParams(location.search).get(CALC.param));
-    if (shared > 0) this.input.value = shared.toLocaleString("ko-KR");
+    Money.fromQuery("amount", CALC.param);
     Share.bind($("share-result"), () => {
       const r = Tax.compute(this.amount);
       return { text: `로또 당첨금 ${won(r.prize)}을 받으면 세금 ${won(r.tax)}을 떼고 ${won(r.net)}을 받아요.`, url: Share.pageUrl(`?${CALC.param}=${r.prize}`) };
     });
-    this.input.addEventListener("input", () => this.update());
-    $("presets").addEventListener("click", (e) => {
-      const value = e.target.closest("[data-value]")?.dataset.value;
-      if (value) { this.input.value = Number(value).toLocaleString("ko-KR"); this.update(); }
-    });
+    Money.bind("amount", () => this.update());
+    Money.presets("presets", "amount", () => this.update());
     this.update();
   }
-  get amount() { return Number(this.input.value.replace(/[^\d]/g, "")) || 0; }
+  get amount() { return Money.read("amount"); }
   update() {
     const r = Tax.compute(this.amount);
     $("out-prize").textContent = won(r.prize);

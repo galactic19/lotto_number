@@ -220,5 +220,38 @@
       "minorRate": 0.4
     },
     "periodYears": 10
+  },
+  "deposit": {
+    "interestTax": 0.154,
+    "taxDetail": "소득세 14% + 지방소득세 1.4%",
+    "comprehensiveThreshold": 20000000,
+    "comprehensiveRule": "이자와 배당을 합쳐 한 해 2,000만 원을 넘으면, 넘는 부분은 다른 소득과 합쳐 누진세율로 다시 계산해요(금융소득종합과세)",
+    "protectionLimit": 100000000,
+    "protectionRule": "예금자보호는 금융회사마다 1인당 원금과 이자를 합쳐 1억 원까지예요",
+    "defaultRate": 0.03,
+    "sampleRates": [
+      0.02,
+      0.025,
+      0.03,
+      0.035,
+      0.04
+    ],
+    "periods": [
+      6,
+      12,
+      24,
+      36
+    ],
+    "defaultMonths": 12,
+    "methods": [
+      {
+        "key": "simple",
+        "label": "단리"
+      },
+      {
+        "key": "monthly",
+        "label": "월복리"
+      }
+    ]
   }
 }

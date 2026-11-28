@@ -106,6 +106,7 @@ NAV = [
     NavItem("check", "내 번호 확인", "check/", "내 번호"),
     NavItem("pension", "연금복권720+", "pension/", "연금복권"),
     NavItem("gift", "증여세 계산기", "gift-tax/", "증여세"),
+    NavItem("deposit", "예금 이자 계산기", "deposit/", "예금 이자"),
     NavItem("guide", "분석 글", "guide/"),
 ]
 NAV_PATH = {item.key: item.path for item in NAV}
@@ -116,6 +117,7 @@ NAV_BLURBS = {
     "calculator": "당첨금을 넣으면 세금과 실제로 받는 돈을 계산해요.",
     "check": "내 번호로 1회부터 매주 샀다면 몇 번 당첨됐을지 알려 드려요.",
     "pension": "연금복권720+ 번호를 뽑고 등수별 당첨금을 확인해요.",
+    "deposit": "당첨금을 예금에 넣으면 한 달, 1년에 세금 떼고 이자가 얼마인지 계산해요.",
     "gift": "당첨금을 가족에게 나눠 줄 때 내야 하는 증여세를 관계별 공제까지 넣어 계산해요.",
     "guide": "1회부터의 기록으로 자동과 수동, 역대 당첨금, 이월 같은 주제를 깊게 분석한 글이에요.",
 }
@@ -129,8 +131,9 @@ RELATED = {
     "home": ["how-to-claim", "tax-guide", "lotto-vs-pension", "auto-vs-manual", "top-prizes", "most-winners"],
     "draws": ["top-prizes", "most-winners", "carryovers"],
     "patterns": ["longest-gaps", "most-winners", "auto-vs-manual"],
-    "calculator": ["gift", "tax-guide", "how-to-claim", "top-prizes"],
-    "gift": ["how-to-claim", "tax-guide", "calculator"],
+    "calculator": ["gift", "deposit", "tax-guide", "how-to-claim"],
+    "gift": ["how-to-claim", "tax-guide", "deposit"],
+    "deposit": ["calculator", "gift", "how-to-claim"],
     "check": ["auto-vs-manual", "most-winners", "patterns"],
     "pension": ["lotto-vs-pension", "tax-guide", "calculator"],
     "draw": ["top-prizes", "most-winners", "longest-gaps"],
@@ -226,6 +229,27 @@ def gift_tax(amount: int, relation: str, prior: int = 0, marriage: bool = False,
         tax *= 1 - g["filingCredit"]
     tax = int(tax)
     return GiftResult(amount, deduction, base, tax, amount - tax)
+
+
+# ───────── Deposit interest (mirrors Deposit.compute in deposit.js; rules in rules.json "deposit") ─────────
+@dataclass(frozen=True)
+class DepositResult:
+    interest: int
+    tax: int
+    net: int
+    monthly_net: int
+    annual_interest: int
+
+
+def deposit_interest(principal: int, rate: float, months: int, method: str = "simple") -> DepositResult:
+    d = RULES["deposit"]
+    if method == "monthly":
+        interest = principal * ((1 + rate / 12) ** months - 1)
+    else:
+        interest = principal * rate * months / 12
+    tax = int(interest * d["interestTax"])
+    interest = int(interest)
+    return DepositResult(interest, tax, interest - tax, (interest - tax) // months, int(interest * 12 / months))
 
 
 # ───────── Data ─────────
@@ -508,7 +532,7 @@ class SitePages:
         return [index, *pages]
 
     def all(self) -> list[Page]:
-        pages = [self.home(), *self.year_pages(), *self.draw_pages(), self.patterns(), *self.guide_pages(), self.calculator(), self.gift(),
+        pages = [self.home(), *self.year_pages(), *self.draw_pages(), self.patterns(), *self.guide_pages(), self.calculator(), self.gift(), self.deposit(),
                 self.check(), self.pension(), self.about(), self.privacy(), self.not_found()]
         for page in pages:
             key = "draw" if page.template == "draw.html" else page.nav
@@ -678,6 +702,37 @@ class SitePages:
                     f"로또 당첨금을 배우자, 자녀, 손주에게 나눠 줄 때 증여세를 계산해요. 배우자는 {won(g['relations'][0]['deduction'])}, "
                     f"성인 자녀는 {won(g['relations'][1]['deduction'])}까지 세금이 없고, 성인 자녀에게 3억 원을 주면 증여세는 {won(child3.tax)}이에요.",
                     ["common.js", "gift.js"], {"examples": examples, "presets": presets, "faq": faq, "pot": pot},
+                    "WebApplication", self.latest_date)
+
+    def deposit(self) -> Page:
+        d, latest = RULES["deposit"], self.summary.latest
+        pot = compute_tax(latest.first.prize).net
+        year = 12
+        rows = [{"rate": r, "result": deposit_interest(pot, r, year)} for r in d["sampleRates"]]
+        base = deposit_interest(pot, d["defaultRate"], year)
+        banks = -(-pot // d["protectionLimit"])                       # ceiling division
+        presets = [{"label": f"{latest.no}회 1등 실수령액", "value": pot}, {"label": "1억 원", "value": EOK},
+                   {"label": "5억 원", "value": 5 * EOK}, {"label": "10억 원", "value": 10 * EOK}]
+        pct = lambda x: f"{x * 100:g}%"
+        faq = [
+            (f"로또 1등 실수령액 {won_eok(pot)}을 예금하면 한 달 이자는 얼마인가요?",
+             f"연 {pct(d['defaultRate'])} 단리 정기예금에 1년 넣으면, 세금 {pct(d['interestTax'])}를 떼고 한 달 평균 {won(base.monthly_net)}이에요. "
+             f"1년 동안 받는 세후 이자는 {won(base.net)}이에요."),
+            ("예금 이자에도 세금이 붙나요?",
+             f"네. 이자에서 {pct(d['interestTax'])}({d['taxDetail']})를 떼고 줘요. "
+             f"{d['comprehensiveRule']}."),
+            ("큰돈을 한 은행에 넣어도 안전한가요?",
+             f"{d['protectionRule']}. {won_eok(pot)}이라면 금융회사 {banks}곳 이상에 나눠 넣어야 모두 보호받아요."),
+            ("단리와 월복리는 얼마나 차이 나나요?",
+             f"{won_eok(pot)}을 연 {pct(d['defaultRate'])}로 1년 넣으면, 단리 이자는 {won(base.interest)}, "
+             f"월복리 이자는 {won(deposit_interest(pot, d['defaultRate'], year, 'monthly').interest)}이에요. 기간이 길수록 차이가 커져요."),
+        ]
+        return Page(NAV_PATH["deposit"], "deposit.html", "deposit",
+                    SITE.title("로또 당첨금 예금 이자 계산기 · 한 달 이자는 얼마?"),
+                    f"로또 당첨금을 정기예금에 넣으면 세후 이자가 얼마인지 계산해요. {latest.no}회 1등 실수령액 {won_eok(pot)}을 "
+                    f"연 {pct(d['defaultRate'])}로 1년 넣으면 한 달 평균 {won(base.monthly_net)}이에요. 이자소득세와 예금자보호 한도도 정리했어요.",
+                    ["common.js", "deposit.js"],
+                    {"rows": rows, "presets": presets, "faq": faq, "pot": pot, "banks": banks, "year": year},
                     "WebApplication", self.latest_date)
 
     def calculator(self) -> Page:

@@ -260,7 +260,7 @@ h3.sub { font-size: 1rem; font-weight: 700; margin: 0; }
 .steps li { padding-left: 4px; }
 .verdict { font-size: 1.3rem; font-weight: 800; line-height: 1.45; color: var(--accent); }
 .prose p + p { margin-top: 2px; }
-@media (max-width: 520px) { .copy br, .prose br { display: none; } }
+/* Line breaks inside copy are kept on phones: hiding them glued sentences together ("…해요.한 달") */
 
 /* Second heading inside a page header (e.g. the draw index under "이번 주 로또 당첨번호") */
 h2.sub-title { font-size: 1.2rem; margin-top: 12px; }
@@ -292,7 +292,7 @@ h2.sub-title { font-size: 1.2rem; margin-top: 12px; }
 /* Nav labels: full names on wide screens, short ones on phones so 7 items fit in two rows */
 .site-nav .short { display: none; }
 @media (max-width: 520px) {
-  .site-nav a { flex: 1 1 22%; padding: 8px 4px; }
+  .site-nav a { flex: 1 1 18%; padding: 8px 2px; font-size: .8rem; }
   .site-nav .long { display: none; }
   .site-nav .short { display: inline; }
 }
