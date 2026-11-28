@@ -253,5 +253,25 @@
         "label": "월복리"
       }
     ]
+  },
+  "loan": {
+    "defaultBalance": 300000000,
+    "defaultRate": 0.04,
+    "defaultYears": 25,
+    "feeRate": 0.007,
+    "feeWindowMonths": 36,
+    "feeRule": "중도상환수수료 = 갚는 금액 × 수수료율 × (3년 중 남은 기간 ÷ 3년). 보통 대출받은 지 3년이 지나면 면제돼요",
+    "feeRange": "2026년 신규 주택담보대출 기준 대략 0.6~0.95%",
+    "methods": [
+      {
+        "key": "annuity",
+        "label": "원리금균등"
+      },
+      {
+        "key": "principal",
+        "label": "원금균등"
+      }
+    ],
+    "maxMonths": 600
   }
 }

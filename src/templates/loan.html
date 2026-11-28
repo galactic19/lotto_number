@@ -1,0 +1,79 @@
+{% extends "layout.html" %}
+{% set L = rules.loan %}
+{% block header %}
+    <h1>대출 상환 계산기</h1>
+    <div class="copy lede">
+      <p>당첨금으로 대출을 미리 갚으면 이자가 얼마나 줄어드는지 계산해요.<br>월 상환액을 줄일 때와 기간을 줄일 때를 나란히 보여 줘요.</p>
+    </div>
+{% endblock %}
+
+{% block content %}
+  <section class="card" aria-labelledby="calc-h">
+    <h2 id="calc-h">지금 대출과 갚을 금액</h2>
+    <div class="field">
+      <label for="balance">남은 대출금 (원)</label>
+      <input class="input" id="balance" inputmode="numeric" autocomplete="off" value="{{ '{:,}'.format(L.defaultBalance) }}">
+    </div>
+    <div class="split">
+      <div class="field"><label for="rate">연 금리 (%)</label><input class="input" id="rate" inputmode="decimal" value="{{ '{:g}'.format(L.defaultRate * 100) }}"></div>
+      <div class="field"><label for="years">남은 기간 (년)</label><input class="input" id="years" inputmode="decimal" value="{{ L.defaultYears }}"></div>
+    </div>
+    <div class="field"><span class="label">상환 방식</span><div class="seg wrap-seg" id="methods" role="group" aria-label="상환 방식"></div></div>
+    <div class="field">
+      <label for="prepay">미리 갚을 금액 (원)</label>
+      <input class="input" id="prepay" inputmode="numeric" autocomplete="off" value="{{ '{:,}'.format(presets[1].value) }}">
+      <div class="chips" id="presets">
+        {%- for p in presets %}
+        <button type="button" class="chip"{% if loop.first %} data-all{% else %} data-value="{{ p.value }}"{% endif %}>{{ p.label }}</button>
+        {%- endfor %}
+      </div>
+    </div>
+    <div class="split">
+      <div class="field"><label for="elapsed">대출받은 지 (개월)</label><input class="input" id="elapsed" inputmode="numeric" value="12"></div>
+      <div class="field"><label for="fee-rate">중도상환수수료율 (%)</label><input class="input" id="fee-rate" inputmode="decimal" value="{{ '{:g}'.format(L.feeRate * 100) }}"></div>
+    </div>
+    <div class="stats" aria-live="polite">
+      {{ ui.stat("지금 월 상환액", id="out-before") }}
+      {{ ui.stat("월 상환액 줄이기", id="out-term") }}
+      {{ ui.stat("기간 줄이기", accent=true, id="out-fast") }}
+      {{ ui.stat("중도상환수수료", id="out-fee") }}
+    </div>
+    <p class="note" id="verdict" aria-live="polite"></p>
+    <div class="result-actions"><button type="button" class="chip share-btn" id="share-result">계산 결과 공유</button></div>
+  </section>
+
+  {{ ui.ad_slot("afterLoan") }}
+
+  <section class="card" aria-labelledby="ex-h">
+    <h2 id="ex-h">{{ won_eok(L.defaultBalance) }} 대출을 미리 갚으면</h2>
+    <div class="copy lede">
+      <p>연 {{ pct(L.defaultRate) }}, 남은 기간 {{ L.defaultYears }}년, 원리금균등 대출이라고 할게요.<br>지금은 매달 {{ ui.won(before.first_payment | round | int) }}을 내고, 앞으로 이자로만 {{ won_man(before.interest | round | int) }}을 더 내요.</p>
+    </div>
+    <div class="table-box">
+      <table>
+        <thead><tr><th>미리 갚는 금액</th><th class="num">월 상환액 줄이기</th><th class="num">아끼는 이자</th><th class="num">기간 줄이기</th><th class="num">아끼는 이자</th></tr></thead>
+        <tbody>
+          {%- for r in rows %}
+          <tr><td>{{ won_eok(r.prepay) }}</td>
+            <td class="num">{% if r.payment %}월 {{ ui.won(r.payment) }}{% else %}상환 끝{% endif %}</td><td class="num">{{ won_man(r.saved_term) }}</td>
+            <td class="num">{% if r.months_fast %}{{ years_months(r.months_fast) }}{% else %}상환 끝{% endif %}</td><td class="num">{{ won_man(r.saved_fast) }}</td></tr>
+          {%- endfor %}
+        </tbody>
+      </table>
+    </div>
+    <p class="lede">중도상환수수료는 빼지 않은 금액이에요.</p>
+  </section>
+
+  <section class="card prose" aria-labelledby="rule-h">
+    <h2 id="rule-h">갚기 전에 확인할 것</h2>
+    <h3>예금보다 이득일까요?</h3>
+    <p>대출 금리와 예금의 세후 금리를 비교하면 돼요. 연 {{ pct(rules.deposit.defaultRate) }} 예금은 이자소득세를 떼면 실제로 연 {{ pct(deposit_after_tax) }}예요.<br>대출 금리가 이보다 높으면 갚는 쪽이 이득이에요.</p>
+    <h3>중도상환수수료</h3>
+    <p>{{ L.feeRule }}. 수수료율은 {{ L.feeRange }}예요. 내 대출의 정확한 수수료율은 약정서나 은행 앱에서 확인하세요.</p>
+    <h3>비상금은 남겨 두세요</h3>
+    <p>한 번 갚은 대출은 다시 빌리기 어려울 수 있어요. 몇 달 치 생활비는 따로 남겨 두는 게 안전해요.</p>
+    <p>이 계산기는 금리가 그대로라고 가정해요. 변동금리 대출은 실제 이자가 달라질 수 있어요.</p>
+  </section>
+
+  {{ ui.faq(faq) }}
+{% endblock %}

@@ -107,6 +107,7 @@ NAV = [
     NavItem("pension", "연금복권720+", "pension/", "연금복권"),
     NavItem("gift", "증여세 계산기", "gift-tax/", "증여세"),
     NavItem("deposit", "예금 이자 계산기", "deposit/", "예금 이자"),
+    NavItem("loan", "대출 상환 계산기", "loan/", "대출 상환"),
     NavItem("guide", "분석 글", "guide/"),
 ]
 NAV_PATH = {item.key: item.path for item in NAV}
@@ -117,6 +118,7 @@ NAV_BLURBS = {
     "calculator": "당첨금을 넣으면 세금과 실제로 받는 돈을 계산해요.",
     "check": "내 번호로 1회부터 매주 샀다면 몇 번 당첨됐을지 알려 드려요.",
     "pension": "연금복권720+ 번호를 뽑고 등수별 당첨금을 확인해요.",
+    "loan": "당첨금으로 대출을 미리 갚으면 이자가 얼마나 줄고, 예금과 비교해 무엇이 나은지 계산해요.",
     "deposit": "당첨금을 예금에 넣으면 한 달, 1년에 세금 떼고 이자가 얼마인지 계산해요.",
     "gift": "당첨금을 가족에게 나눠 줄 때 내야 하는 증여세를 관계별 공제까지 넣어 계산해요.",
     "guide": "1회부터의 기록으로 자동과 수동, 역대 당첨금, 이월 같은 주제를 깊게 분석한 글이에요.",
@@ -131,9 +133,10 @@ RELATED = {
     "home": ["how-to-claim", "tax-guide", "lotto-vs-pension", "auto-vs-manual", "top-prizes", "most-winners"],
     "draws": ["top-prizes", "most-winners", "carryovers"],
     "patterns": ["longest-gaps", "most-winners", "auto-vs-manual"],
-    "calculator": ["gift", "deposit", "tax-guide", "how-to-claim"],
+    "calculator": ["gift", "deposit", "loan", "tax-guide"],
     "gift": ["how-to-claim", "tax-guide", "deposit"],
-    "deposit": ["calculator", "gift", "how-to-claim"],
+    "deposit": ["loan", "calculator", "gift"],
+    "loan": ["deposit", "calculator", "gift"],
     "check": ["auto-vs-manual", "most-winners", "patterns"],
     "pension": ["lotto-vs-pension", "tax-guide", "calculator"],
     "draw": ["top-prizes", "most-winners", "longest-gaps"],
@@ -250,6 +253,51 @@ def deposit_interest(principal: int, rate: float, months: int, method: str = "si
     tax = int(interest * d["interestTax"])
     interest = int(interest)
     return DepositResult(interest, tax, interest - tax, (interest - tax) // months, int(interest * 12 / months))
+
+
+# ───────── Loan prepayment (mirrors Loan in loan.js; rules in rules.json "loan") ─────────
+@dataclass(frozen=True)
+class Schedule:
+    months: int
+    interest: float
+    first_payment: float
+
+
+def annuity_payment(balance: float, rate_month: float, months: int) -> float:
+    if rate_month == 0:
+        return balance / months
+    return balance * rate_month / (1 - (1 + rate_month) ** -months)
+
+
+def simulate_loan(balance: float, rate_month: float, method: str, payment: float = 0, principal_part: float = 0) -> Schedule:
+    """Month-by-month payoff. Annuity uses a fixed `payment`; equal-principal pays a fixed `principal_part` plus interest."""
+    months, total, first = 0, 0.0, 0.0
+    while balance > 0.5 and months < RULES["loan"]["maxMonths"]:
+        interest = balance * rate_month
+        principal = (payment - interest) if method == "annuity" else principal_part
+        principal = min(principal, balance)
+        if months == 0:
+            first = principal + interest
+        balance -= principal
+        total += interest
+        months += 1
+    return Schedule(months, total, first)
+
+
+def loan_plan(balance: int, rate: float, months: int, method: str, prepay: int = 0, keep: str = "term") -> Schedule:
+    """Schedule after prepaying `prepay` now. keep="term": same end date, smaller payments; keep="payment": same payment, ends sooner."""
+    r = rate / 12
+    rest = max(0, balance - prepay)
+    if method == "annuity":
+        payment = annuity_payment(rest if keep == "term" else balance, r, months) if rest else 0
+        return simulate_loan(rest, r, method, payment=payment)
+    part = (rest if keep == "term" else balance) / months
+    return simulate_loan(rest, r, method, principal_part=part)
+
+
+def prepay_fee(prepay: int, fee_rate: float, elapsed_months: int) -> int:
+    window = RULES["loan"]["feeWindowMonths"]
+    return int(prepay * fee_rate * max(0, window - elapsed_months) / window)
 
 
 # ───────── Data ─────────
@@ -430,12 +478,24 @@ def won(n: int) -> str:
     return f"{n:,}원"
 
 
-EOK = 10 ** 8
+MAN, EOK = 10 ** 4, 10 ** 8
 
 
 def won_eok(n: int) -> str:
     """Large amounts in 억 원 so stat tiles stay on one line."""
     return f"{n / EOK:,.0f}억 원"
+
+
+def won_man(n: int) -> str:
+    """억·만 units (e.g. 1억 1,670만 원) for amounts where whole 억 would hide the difference."""
+    eok, man = divmod(round(n / MAN), EOK // MAN)
+    parts = [f"{v:,}{unit}" for v, unit in ((eok, "억"), (man, "만")) if v]
+    return f"{' '.join(parts)} 원" if parts else won(n)
+
+
+def years_months(months: int) -> str:
+    years, rest = divmod(months, 12)
+    return " ".join(f"{v}{unit}" for v, unit in ((years, "년"), (rest, "개월")) if v) or "0개월"
 
 
 # ───────── Pages ─────────
@@ -532,7 +592,7 @@ class SitePages:
         return [index, *pages]
 
     def all(self) -> list[Page]:
-        pages = [self.home(), *self.year_pages(), *self.draw_pages(), self.patterns(), *self.guide_pages(), self.calculator(), self.gift(), self.deposit(),
+        pages = [self.home(), *self.year_pages(), *self.draw_pages(), self.patterns(), *self.guide_pages(), self.calculator(), self.gift(), self.deposit(), self.loan(),
                 self.check(), self.pension(), self.about(), self.privacy(), self.not_found()]
         for page in pages:
             key = "draw" if page.template == "draw.html" else page.nav
@@ -735,6 +795,45 @@ class SitePages:
                     {"rows": rows, "presets": presets, "faq": faq, "pot": pot, "banks": banks, "year": year},
                     "WebApplication", self.latest_date)
 
+    def loan(self) -> Page:
+        L, dep, latest = RULES["loan"], RULES["deposit"], self.summary.latest
+        balance, rate, months = L["defaultBalance"], L["defaultRate"], L["defaultYears"] * 12
+        method = L["methods"][0]["key"]
+        before = loan_plan(balance, rate, months, method)
+        rows = []
+        for share in (1 / 3, 2 / 3, 1):
+            pay = round(balance * share)
+            term = loan_plan(balance, rate, months, method, pay, "term")
+            faster = loan_plan(balance, rate, months, method, pay, "payment")
+            rows.append({"prepay": pay, "saved_term": round(before.interest - term.interest),
+                         "payment": round(term.first_payment), "saved_fast": round(before.interest - faster.interest),
+                         "months_fast": faster.months})
+        deposit_after_tax = dep["defaultRate"] * (1 - dep["interestTax"])
+        pct = lambda x: f"{x * 100:.2f}".rstrip("0").rstrip(".") + "%"
+        full = rows[-1]
+        faq = [
+            (f"{won_eok(balance)} 주택담보대출을 당첨금으로 모두 갚으면 이자가 얼마나 줄어드나요?",
+             f"연 {pct(rate)}, 남은 기간 {L['defaultYears']}년, 원리금균등이라면 앞으로 낼 이자 {won_man(round(before.interest))}을 모두 아낄 수 있어요. "
+             f"매달 내던 {won(round(before.first_payment))}도 더 이상 내지 않아요."),
+            ("대출을 갚는 게 나을까요, 예금하는 게 나을까요?",
+             f"대출 금리와 예금의 세후 금리를 비교하면 돼요. 연 {pct(dep['defaultRate'])} 예금은 세금 {pct(dep['interestTax'])}를 떼면 실제로 연 {pct(deposit_after_tax)}예요. "
+             f"대출 금리가 이보다 높으면 갚는 쪽이 이득이에요. 다만 비상금은 남겨 두세요."),
+            ("중도상환수수료는 얼마나 나오나요?",
+             f"{L['feeRule']}. 수수료율은 {L['feeRange']}이고, 정확한 값은 내 대출 약정서나 은행 앱에서 확인하세요."),
+            ("기간을 줄이는 것과 월 상환액을 줄이는 것 중 뭐가 나은가요?",
+             f"아끼는 이자는 기간을 줄이는 쪽이 더 커요. 예를 들어 {won_eok(rows[0]['prepay'])}을 갚으면 월 상환액을 줄일 때 이자 {won_man(rows[0]['saved_term'])}, "
+             f"기간을 줄일 때 {won_man(rows[0]['saved_fast'])}을 아껴요. 매달 내는 돈이 부담이면 월 상환액을 줄이는 쪽이 편해요."),
+        ]
+        presets = [{"label": "잔액 전부", "value": balance}, {"label": "1억 원", "value": EOK},
+                   {"label": f"{latest.no}회 1등 실수령액", "value": compute_tax(latest.first.prize).net}]
+        return Page(NAV_PATH["loan"], "loan.html", "loan", SITE.title("대출 상환 계산기 · 당첨금으로 대출 갚으면 이자가 얼마나 줄까"),
+                    f"당첨금으로 주택담보대출을 미리 갚으면 아끼는 이자와 월 상환액, 줄어드는 기간을 계산해요. "
+                    f"{won_eok(balance)}을 연 {pct(rate)}로 {L['defaultYears']}년 남았다면 모두 갚을 때 이자 {won_man(round(before.interest))}을 아껴요. 중도상환수수료와 예금 비교도 함께 보여 줘요.",
+                    ["common.js", "loan.js"],
+                    {"rows": rows, "before": before, "faq": faq, "presets": presets, "deposit_after_tax": deposit_after_tax,
+                     "pct": pct, "full": full},
+                    "WebApplication", self.latest_date)
+
     def calculator(self) -> Page:
         latest = self.summary.latest
         record = max(self.draws, key=lambda d: d.first.prize)
@@ -899,7 +998,7 @@ class SiteBuilder:
         self.env = Environment(loader=FileSystemLoader(TEMPLATES), autoescape=True, undefined=StrictUndefined,
                                trim_blocks=True, lstrip_blocks=True)
         self.env.globals.update(site=SITE, nav=NAV, rules=RULES, summary=self.summary,
-                                ball_band=TOKENS.ball_band, draw_path=draw_path, date_ko=date_ko, date_dot=date_dot, won_eok=won_eok,
+                                ball_band=TOKENS.ball_band, draw_path=draw_path, date_ko=date_ko, date_dot=date_dot, won_eok=won_eok, won_man=won_man, years_months=years_months,
                                 about_path=ABOUT_PATH, privacy_path=PRIVACY_PATH, nav_path=NAV_PATH)
         self.env.filters["josa"] = josa
         self.fonts = FontSubset(FONT_URL, FONT_CACHE)
