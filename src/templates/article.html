@@ -26,7 +26,7 @@
         <thead><tr>{% for h in sec.table.headers %}<th{% if loop.index0 in sec.table.numeric %} class="num"{% endif %}>{{ h }}</th>{% endfor %}</tr></thead>
         <tbody>
           {%- for row in sec.table.rows %}
-          <tr>{% for c in row %}<td{% if loop.index0 in sec.table.numeric %} class="num"{% endif %}>{{ c }}</td>{% endfor %}</tr>
+          <tr>{% for c in row %}<td{% if loop.index0 in sec.table.numeric %} class="num"{% endif %}>{% if c is string %}{{ c }}{% else %}<a class="link" href="{{ root }}{{ c[1] }}">{{ c[0] }}</a>{% endif %}</td>{% endfor %}</tr>
           {%- endfor %}
         </tbody>
       </table>

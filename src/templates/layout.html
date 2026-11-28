@@ -38,6 +38,7 @@
 {%- for block in page.json_ld %}
 <script type="application/ld+json">{{ block | tojson }}</script>
 {%- endfor %}
+<link rel="alternate" type="application/rss+xml" title="{{ site.name }}" href="{{ site.absolute('rss.xml') }}">
 <link rel="stylesheet" href="{{ root }}{{ assets.css }}">
 {%- else %}
 <style>{{ assets.css_inline | safe }}</style>
@@ -68,6 +69,13 @@
   </header>
 
   {% block content %}{% endblock %}
+
+  {%- if related_links is defined and related_links and not inline %}
+  <nav class="card related-card" aria-labelledby="related-h">
+    <h2 id="related-h">함께 보면 좋은 글</h2>
+    <ul class="related">{% for title, path in related_links %}<li><a class="link" href="{{ root }}{{ path }}">{{ title }}</a></li>{% endfor %}</ul>
+  </nav>
+  {%- endif %}
 
   <aside class="disclaimer" aria-labelledby="disclaimer-h">
     <h2 id="disclaimer-h">이용 안내</h2>

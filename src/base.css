@@ -296,3 +296,7 @@ h2.sub-title { font-size: 1.2rem; margin-top: 12px; }
   .site-nav .long { display: none; }
   .site-nav .short { display: inline; }
 }
+
+.related-card { gap: 10px; }
+.related-card h2 { font-size: 1.05rem; }
+.key-points .more { font-size: .85rem; white-space: nowrap; }

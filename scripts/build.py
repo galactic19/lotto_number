@@ -122,6 +122,16 @@ ABOUT_PATH = "about/"
 PRIVACY_PATH = "privacy/"
 ADS_TXT_GOOGLE = "google.com, {pub}, DIRECT, f08c47fec0942fa0"   # Google's published ads.txt line
 DRAW_INTERVAL_DAYS = 7     # 6/45 is drawn every Saturday
+# Which analysis articles (or menu pages) each page points readers to — the internal-link map in one place.
+RELATED = {
+    "home": ["auto-vs-manual", "top-prizes", "most-winners", "carryovers", "longest-gaps", "sales-trend"],
+    "draws": ["top-prizes", "most-winners", "carryovers"],
+    "patterns": ["longest-gaps", "most-winners", "auto-vs-manual"],
+    "calculator": ["top-prizes", "sales-trend", "pension"],
+    "check": ["auto-vs-manual", "most-winners", "patterns"],
+    "pension": ["sales-trend", "calculator"],
+    "draw": ["top-prizes", "most-winners", "longest-gaps"],
+}
 ROWS_PER_AD = 15          # draws-list tables get a banner after every this many rows
 
 
@@ -439,11 +449,19 @@ class SitePages:
     def insights(self) -> Insights:
         return Insights(self.draws, draw_path, date_ko, compute_tax)
 
+    @cached_property
+    def links(self) -> dict[str, tuple[str, str]]:
+        """key -> (title, path) for every article and menu page, so templates can link by key."""
+        out = {a.slug: (a.title, f"{NAV_PATH['guide']}{a.slug}/") for a in self.insights.articles()}
+        return out | {n.key: (n.label, n.path) for n in NAV}
+
+    def related(self, page_key: str) -> list[tuple[str, str]]:
+        return [self.links[k] for k in RELATED.get(page_key, []) if k in self.links]
+
     def guide_pages(self) -> list[Page]:
         articles = self.insights.articles()
         by_slug = {a.slug: a for a in articles}
-        links = {a.slug: (a.title, f"{NAV_PATH['guide']}{a.slug}/") for a in articles}
-        links |= {n.key: (n.label, n.path) for n in NAV}
+        links = self.links
         pages = [Page(f"{NAV_PATH['guide']}{a.slug}/", "article.html", "guide", SITE.title(a.title), a.description,
                       ["common.js"], {"a": a, "related": [links[k] for k in a.related if k in links]},
                       "Article", self.latest_date) for a in articles]
@@ -455,8 +473,13 @@ class SitePages:
         return [index, *pages]
 
     def all(self) -> list[Page]:
-        return [self.home(), *self.year_pages(), *self.draw_pages(), self.patterns(), *self.guide_pages(), self.calculator(),
+        pages = [self.home(), *self.year_pages(), *self.draw_pages(), self.patterns(), *self.guide_pages(), self.calculator(),
                 self.check(), self.pension(), self.about(), self.privacy(), self.not_found()]
+        for page in pages:
+            key = "draw" if page.template == "draw.html" else page.nav
+            if page.template != "article.html" and page.indexable:
+                page.context.setdefault("related_links", self.related(key))
+        return pages
 
     def not_found(self) -> Page:
         return Page("", "404.html", "", SITE.title("페이지를 찾을 수 없어요"),
@@ -530,6 +553,14 @@ class SitePages:
                     {"draws_payload": [d.payload() for d in self.draws], "faq": self.home_faq(), "report": self.report},
                     "WebApplication", self.latest_date)
 
+    @staticmethod
+    def year_highlight(draws: list["Draw"]) -> str:
+        """One fact that makes each year's description different."""
+        best = max(draws, key=lambda d: d.first.prize)
+        empty = [d for d in draws if not d.first.winners]
+        text = f"그해 1등 최고 당첨금은 {best.no}회의 {won_eok(best.first.prize)}이에요."
+        return text + (f" 1등이 안 나온 회차가 {len(empty)}번 있었어요." if empty else "")
+
     def year_pages(self) -> list[Page]:
         """One list page per year (newest first). The latest year lives at /draws/ so the index stays short."""
         years = [(year, list(group)) for year, group in groupby(reversed(self.draws), key=lambda d: d.date[:4])]
@@ -545,7 +576,7 @@ class SitePages:
                            f"보너스 번호는 {latest.bonus}번이에요. 1회부터 모든 회차의 당첨번호와 1등 당첨금을 연도별로 찾아볼 수 있어요."
                            if is_index else
                            f"{year}년 로또 {first.no}회부터 {last.no}회까지의 당첨번호, 1등 당첨금, 당첨자 수를 모았어요. "
-                           "회차를 누르면 등수별 당첨금과 번호 분석이 나와요.")
+                           + self.year_highlight(draws))
             chunks = [draws[k:k + ROWS_PER_AD] for k in range(0, len(draws), ROWS_PER_AD)]
             pages.append(Page(links[i]["path"], "draws.html", "draws", SITE.title(title), description, ["common.js"],
                               {"year": year, "chunks": chunks, "year_links": links, "heading": title, "index_path": NAV_PATH["draws"],
@@ -709,6 +740,28 @@ def llms_txt(pages: list[Page], summary: Summary) -> str:
     return "\n".join(lines)
 
 
+RSS_ITEMS = 20
+
+
+def rss(pages: list[Page]) -> str:
+    """Latest draws and every analysis article; Naver Search Advisor accepts an RSS feed for faster crawling."""
+    from email.utils import format_datetime
+    from datetime import datetime, timezone
+    from xml.sax.saxutils import escape
+
+    draws = sorted((p for p in pages if p.template == "draw.html"), key=lambda p: p.lastmod, reverse=True)[:RSS_ITEMS]
+    articles = [p for p in pages if p.template == "article.html"]
+    def item(p: Page) -> str:
+        when = format_datetime(datetime.fromisoformat(p.lastmod).replace(tzinfo=timezone.utc))
+        return (f"<item><title>{escape(p.title.split(' | ')[0])}</title><link>{p.url}</link><guid>{p.url}</guid>"
+                f"<description>{escape(p.description)}</description><pubDate>{when}</pubDate></item>")
+    items = "\n".join(item(p) for p in [*draws, *articles])
+    return ('<?xml version="1.0" encoding="UTF-8"?>\n<rss version="2.0"><channel>'
+            f"<title>{escape(SITE.name)}</title><link>{SITE.url}</link>"
+            f"<description>{escape('로또 6/45 회차별 당첨번호와 데이터 분석 글')}</description><language>{SITE.lang}</language>\n"
+            f"{items}\n</channel></rss>\n")
+
+
 def robots() -> str:
     """Allow everything and point crawlers at the sitemap (only honoured at a domain root)."""
     return f"User-agent: *\nAllow: /\n\nSitemap: {SITE.absolute('sitemap.xml')}\n"
@@ -753,7 +806,9 @@ class SiteBuilder:
     def build(self) -> list[Page]:
         if OUT.exists():
             shutil.rmtree(OUT)
-        pages = SitePages(self.draws, self.summary).all()
+        site_pages = SitePages(self.draws, self.summary)
+        self.env.globals["link_for"] = lambda key: site_pages.links[key][1]
+        pages = site_pages.all()
         rendered = [(page, self.render(page)) for page in pages]
 
         scripts = sorted({s for page in pages for s in page.scripts})
@@ -769,6 +824,7 @@ class SiteBuilder:
             self.write(f"{page.path}{page.output}", html)
         self.write("sitemap.xml", sitemap(pages))
         self.write("robots.txt", robots())
+        self.write("rss.xml", rss(pages))
         self.write("llms.txt", llms_txt(pages, self.summary))
         if SITE.adsense_client:
             self.write("ads.txt", ADS_TXT_GOOGLE.format(pub=SITE.adsense_client.removeprefix("ca-")) + "\n")

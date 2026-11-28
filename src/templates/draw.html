@@ -13,7 +13,11 @@
 {% block content %}
   <section class="card prose" aria-labelledby="sum-h">
     <h2 id="sum-h">{{ d.no }}회 한눈에 보기</h2>
-    <ul class="key-points">{% for line in summary_lines %}<li>{{ line }}</li>{% endfor %}</ul>
+    <ul class="key-points">
+      {%- for text, key in summary_lines %}
+      <li>{{ text }}{% if key %} <a class="link more" href="{{ root }}{{ link_for(key) }}">자세히 보기</a>{% endif %}</li>
+      {%- endfor %}
+    </ul>
   </section>
 
   <section class="card" aria-labelledby="prize-h">

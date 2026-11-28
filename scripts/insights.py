@@ -101,8 +101,13 @@ class Insights:
         self.current_gap = current
         return per_draw, record
 
+    def cell(self, d) -> tuple[str, str]:
+        """A table cell that links a draw number to its page: (text, path)."""
+        return (f"{d.no}회", self.draw_path(d))
+
     # ───────── per-draw paragraph ─────────
-    def draw_summary(self, d) -> list[str]:
+    def draw_summary(self, d) -> list[tuple[str, str | None]]:
+        """Sentences unique to one draw, each with the article or page key that explains it further."""
         total = len(self.draws)
         out = []
         if d.first.winners:
@@ -110,26 +115,28 @@ class Insights:
             share = rank / total
             where = (f"상위 {share * 100:.0f}%에 드는 큰 금액이에요" if share <= 0.3 else
                      f"하위 {(1 - share) * 100:.0f}%에 드는 작은 금액이에요" if share >= 0.7 else "중간쯤 되는 금액이에요")
-            out.append(f"1등 1인당 당첨금 {won(d.first.prize)}은 1회부터 {total}회까지 {total}개 회차 중 {rank}번째로, {where}.")
+            out.append((f"1등 1인당 당첨금 {won(d.first.prize)}은 1회부터 {total}회까지 {total}개 회차 중 {rank}번째로, {where}.",
+                        "top-prizes"))
             more = d.first.winners > self.winners_mean
-            out.append(f"1등은 {d.first.winners}명으로, 회차 평균({self.winners_mean:.1f}명)보다 {'많았어요' if more else '적었어요'}.")
+            out.append((f"1등은 {d.first.winners}명으로, 회차 평균({self.winners_mean:.1f}명)보다 {'많았어요' if more else '적었어요'}.",
+                        "most-winners"))
         prev = self.by_no.get(d.no - 1)
         if prev and not prev.first.winners:
-            out.append(f"직전 {prev.no}회에 1등이 없어서, 이월된 당첨금이 더해진 회차예요.")
+            out.append((f"직전 {prev.no}회에 1등이 없어서, 이월된 당첨금이 더해진 회차예요.", "carryovers"))
         if prev:
             again = sorted(set(d.numbers) & set(prev.numbers))
-            out.append(f"지난 회차 번호 중 {', '.join(map(str, again))}번이 다시 나왔어요." if again
-                       else "지난 회차 번호는 하나도 다시 나오지 않았어요.")
+            out.append((f"지난 회차 번호 중 {', '.join(map(str, again))}번이 다시 나왔어요." if again
+                        else "지난 회차 번호는 하나도 다시 나오지 않았어요.", "patterns"))
         gaps = self.gaps.get(d.no, {})
         if gaps:
             n, g = max(gaps.items(), key=lambda x: x[1])
             if g > 1:
-                out.append(f"{n}번은 {g}회 만에 다시 나와서, 이번 번호 중 가장 오래 쉬었던 번호예요.")
+                out.append((f"{n}번은 {g}회 만에 다시 나와서, 이번 번호 중 가장 오래 쉬었던 번호예요.", "longest-gaps"))
         total_sum = sum(d.numbers)
         share = self.sum_rank[total_sum]
         side = "작은" if share < 0.4 else "큰" if share > 0.6 else "보통인"
-        out.append(f"당첨번호 6개를 더하면 {num_josa(total_sum, '으로/로')}, 역대 회차 가운데 {side} 편이에요"
-                   f"(합계가 이보다 작았던 회차 {share * 100:.0f}%).")
+        out.append((f"당첨번호 6개를 더하면 {num_josa(total_sum, '으로/로')}, 역대 회차 가운데 {side} 편이에요"
+                    f"(합계가 이보다 작았던 회차 {share * 100:.0f}%).", None))
         return out
 
     # ───────── articles ─────────
@@ -176,7 +183,7 @@ class Insights:
                  + (f" {', '.join(f'{d.no}회' for d in clustered)}처럼 번호 6개가 {CLUSTER_SPAN}칸 안에 몰린 조합도 보여요."
                     if clustered else "")],
                      Table(["회차", "추첨일", "수동", "1등 전체", "당첨번호"],
-                           [[f"{d.no}회", self.date_ko(d.date), f"{c.get('manual', 0)}명", f"{d.first.winners}명",
+                           [[self.cell(d), self.date_ko(d.date), f"{c.get('manual', 0)}명", f"{d.first.winners}명",
                              " ".join(map(str, d.numbers))] for d, c in spikes], (2, 3))),
              Section("그럼 자동으로 사는 게 유리할까요?", [
                  "아니에요. 자동이든 수동이든 한 게임이 1등이 될 확률은 똑같이 1/8,145,060이에요.",
@@ -191,7 +198,7 @@ class Insights:
     def _prize_table(self, draws, extra: Callable = None, extra_head: str = "") -> Table:
         rows = []
         for i, d in enumerate(draws, 1):
-            row = [f"{i}", f"{d.no}회", self.date_ko(d.date), f"{d.first.winners}명", won(d.first.prize)]
+            row = [f"{i}", self.cell(d), self.date_ko(d.date), f"{d.first.winners}명", won(d.first.prize)]
             if extra:
                 row.append(extra(d))
             rows.append(row)
@@ -270,7 +277,7 @@ class Insights:
         rows = []
         for d in empty:
             nxt = self.by_no.get(d.no + 1)
-            rows.append([f"{d.no}회", self.date_ko(d.date), " ".join(map(str, d.numbers)),
+            rows.append([self.cell(d), self.date_ko(d.date), " ".join(map(str, d.numbers)),
                          f"{nxt.no}회 {won(nxt.first.prize)}" if nxt and nxt.first.winners else "-"])
         early = sum(d.no <= 100 for d in empty)
         bumped = [self.by_no[d.no + 1].first.prize for d in empty if d.no + 1 in self.by_no and self.by_no[d.no + 1].first.winners]
@@ -368,7 +375,7 @@ class Insights:
                  + (f"나머지 {len(recent_top)}개는 모두 {self.latest.date[:4]}년 회차로, 요즘 판매액이 계속 늘고 있다는 걸 보여 줘요."
                     if recent_top else "")],
                      Table(["회차", "추첨일", "판매액", "1등"],
-                           [[f"{d.no}회", self.date_ko(d.date), eok(d.sales), f"{d.first.winners}명"] for d in top_sales], (2, 3))),
+                           [[self.cell(d), self.date_ko(d.date), eok(d.sales), f"{d.first.winners}명"] for d in top_sales], (2, 3))),
              Section("판매액이 늘면 무엇이 달라질까요?", [
                  "1등 당첨금은 판매액의 일정 비율로 정해져요. 판매액이 늘면 1등에게 돌아가는 전체 금액도 커져요.",
                  "하지만 판매량이 늘면 1등도 더 많이 나와서, 1인당 금액은 크게 늘지 않아요. "
